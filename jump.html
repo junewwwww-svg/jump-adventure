@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>점프 어드벤처</title>
+<style>
+body{margin:0;background:#10172b;color:white;text-align:center;font-family:Arial}
+h2{color:#65eaff}
+canvas{width:95%;max-width:800px;background:linear-gradient(#18294b,#263b55);border:3px solid #65eaff;border-radius:12px}
+button{padding:13px;margin:5px;font-size:17px;border:0;border-radius:10px;background:#65eaff;font-weight:bold}
+</style>
+</head>
+<body>
+<h2>⚔ 점프 어드벤처 ⚔</h2>
+<p>
+점수: <span id="score">0</span> |
+레벨: <span id="level">1</span><br>
+목숨: <span id="lives">❤️❤️❤️</span> |
+코인: <span id="coins">0</span><br>
+보호막: <span id="shield">없음</span> |
+최고점수: <span id="best">0</span>
+</p>
+
+<canvas id="game" width="800" height="400"></canvas><br>
+<button onclick="jump()">점프</button>
+<button onclick="attackBoss()">보스 공격</button>
+<button onclick="pauseGame()">일시정지 (P)</button>
+<button onclick="restart()">다시 시작 (R)</button>
+
+<p>스페이스 / ↑ : 점프<br>
+X : 보스 공격 / P : 일시정지 / R : 재시작</p>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+let player,obstacles,shots,coinItems;
+let score,level,lives,coins,shield,speed,frame;
+let running,paused,boss,bossHP,bossMaxHP,bossTimer;
+let defeated,nextObstacle;
+let best=Number(localStorage.getItem("jumpBest")||0);
+
+document.getElementById("best").textContent=best;
+
+function restart(){
+ player={x:90,y:300,w:35,h:55,vy:0};
+ obstacles=[];
+ shots=[];
+ coinItems=[];
+ score=0;
+ level=1;
+ lives=3;
+ coins=0;
+ shield=false;
+ speed=5;
+ frame=0;
+ running=true;
+ paused=false;
+ boss=false;
+ bossHP=0;
+ bossTimer=0;
+ defeated={};
+ nextObstacle=70;
+ updateInfo();
+}
+
+function jump(){
+ if(!running||paused)return;
+ if(player.y>=299){
+  player.vy=-16;
+ }
+}
+
+function pauseGame(){
+ if(running)paused=!paused;
+}
+
+function attackBoss(){
+ if(!running||paused||!boss)return;
+
+ bossHP--;
+
+ if(bossHP<=0){
+  boss=false;
+  defeated[level]=true;
+  score+=3;
+
+  if(level===10){
+   running=false;
+   saveBest();
+  }
+ }
+}
+
+document.addEventListener("keydown",e=>{
+ if(e.code==="Space"||e.code==="ArrowUp"){
+  e.preventDefault();
+  jump();
+ }
+ if(e.key.toLowerCase()==="p")pauseGame();
+ if(e.key.toLowerCase()==="r")restart();
+ if(e.key.toLowerCase()==="x")attackBoss();
+});
+
+function saveBest(){
+ if(score>best){
+  best=score;
+  localStorage.setItem("jumpBest",best);
+  document.getElementById("best").textContent=best;
+ }
+}
+
+function updateInfo(){
+ document.getElementById("score").textContent=score;
+ document.getElementById("level").textContent=level;
+ document.getElementById("lives").textContent="❤️".repeat(lives);
+ document.getElementById("coins").textContent=coins;
+ document.getElementById("shield").textContent=
+  shield?"🛡️ 있음":"없음";
+}
+
+function hitPlayer(){
+ if(shield){
+  shield=false;
+ }else{
+  lives--;
+ }
+ updateInfo();
+
+ if(lives<=0){
+  running=false;
+  saveBest();
+ }
+}
+
+function startBoss(){
+ if((level===5||level===10)&&!defeated[level]&&!boss){
+  boss=true;
+  bossMaxHP=level===10?12:6;
+  bossHP=bossMaxHP;
+  bossTimer=0;
+  obstacles=[];
+  shots=[];
+ }
+}
+
+function update(){
+ if(!running||paused)return;
+
+ frame++;
+
+ // 점프 물리
+ player.y+=player.vy;
+ player.vy+=0.75;
+
+ if(player.y>300){
+  player.y=300;
+  player.vy=0;
+ }
+
+ // 레벨과 속도
+ level=Math.min(10,Math.floor(score/5)+1);
+ speed=5+level*0.55;
+
+ startBoss();
+
+ // 장애물 생성 간격
+ if(!boss){
+  nextObstacle--;
+
+  if(nextObstacle<=0){
+   let h=35+Math.random()*35;
+   obstacles.push({
+    x:820,y:360-h,w:27,h:h,passed:false
+   });
+
+   if(level>=4&&Math.random()<0.3){
+    obstacles.push({
+     x:965,y:360-h,w:27,h:h,passed:false
+    });
+   }
+
+   nextObstacle=Math.max(75,115-level*3);
+  }
+ }
+
+ // 코인 생성
+ if(frame%110===0){
+  coinItems.push({x:820,y:220+Math.random()*70});
+ }
+
+ // 장애물 이동과 충돌
+ obstacles.forEach(o=>{
+  o.x-=speed;
+
+  if(!o.passed&&o.x+o.w<player.x){
+   o.passed=true;
+   score++;
+  }
+
+  if(player.x<o.x+o.w&&
+     player.x+player.w>o.x&&
+     player.y<o.y+o.h&&
+     player.y+player.h>o.y){
+   hitPlayer();
+   o.x=-100;
+  }
+ });
+
+ obstacles=obstacles.filter(o=>o.x>-50);
+
+ // 코인
+ coinItems.forEach(c=>{
+  c.x-=speed;
+
+  if(Math.abs(c.x-(player.x+15))<25&&
+     Math.abs(c.y-(player.y+25))<35){
+   coins++;
+   c.x=-100;
+
+   if(coins%5===0)shield=true;
+  }
+ });
+
+ coinItems=coinItems.filter(c=>c.x>-30);
+
+ // 보스 공격
+ if(boss){
+  bossTimer++;
+
+  if(bossTimer%70===0){
+   shots.push({
+    x:650,
+    y:315,
+    w:24,
+    h:22
+   });
+  }
+
+  shots.forEach(s=>{
+   s.x-=speed+3;
+
+   // 플레이어와 공격의 충돌 판정
+   if(player.x<s.x+s.w&&
+      player.x+player.w>s.x&&
+      player.y<s.y+s.h&&
+      player.y+player.h>s.y){
+    hitPlayer();
+    s.x=-100;
+   }
+  });
+
+  shots=shots.filter(s=>s.x>-30);
+ }
+
+ updateInfo();
+}
+
+function message(t){
+ ctx.fillStyle="white";
+ ctx.font="bold 42px Arial";
+ ctx.textAlign="center";
+ ctx.fillText(t,400,180);
+ ctx.textAlign="left";
+}
+
+function draw(){
+ ctx.clearRect(0,0,800,400);
+
+ // 바닥
+ ctx.fillStyle="#8bd3ff";
+ ctx.fillRect(0,360,800,40);
+
+ // 플레이어
+ ctx.fillStyle="#ffe066";
+ ctx.fillRect(player.x,player.y,player.w,player.h);
+ ctx.fillStyle="#222";
+ ctx.fillRect(player.x+22,player.y+10,6,6);
+
+ // 장애물
+ obstacles.forEach(o=>{
+  ctx.fillStyle="#ff5555";
+  ctx.fillRect(o.x,o.y,o.w,o.h);
+ });
+
+ // 코인
+ coinItems.forEach(c=>{
+  ctx.fillStyle="#ffd700";
+  ctx.beginPath();
+  ctx.arc(c.x,c.y,10,0,Math.PI*2);
+  ctx.fill();
+ });
+
+ // 보스
+ if(boss){
+  ctx.fillStyle="#9b59ff";
+  ctx.fillRect(650,230,90,110);
+
+  ctx.fillStyle="white";
+  ctx.font="22px Arial";
+  ctx.fillText(level===10?"FINAL BOSS":"BOSS",625,210);
+
+  ctx.fillStyle="red";
+  ctx.fillRect(630,185,130,12);
+
+  ctx.fillStyle="#55ff66";
+  ctx.fillRect(630,185,130*(bossHP/bossMaxHP),12);
+
+  ctx.font="16px Arial";
+  ctx.fillStyle="white";
+  ctx.fillText("점프로 빨간 공격을 피하세요!",420,35);
+ }
+
+ // 보스 공격
+ shots.forEach(s=>{
+  ctx.fillStyle="#ff2222";
+  ctx.fillRect(s.x,s.y,s.w,s.h);
+ });
+
+ // 보호막
+ if(shield){
+  ctx.strokeStyle="#55eaff";
+  ctx.lineWidth=4;
+  ctx.beginPath();
+  ctx.arc(player.x+17,player.y+27,35,0,Math.PI*2);
+  ctx.stroke();
+ }
+
+ if(paused)message("PAUSED");
+
+ if(!running){
+  message(lives<=0?"GAME OVER":
+   level===10&&defeated[10]?"YOU WIN!":"GAME OVER");
+ }
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+
+restart();
+loop();
+</script>
+</body>
+</html>
